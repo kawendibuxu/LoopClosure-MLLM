@@ -29,6 +29,25 @@ python -m pycodestyle src tests
 git diff main...HEAD
 ```
 
+Then send a PR review summary to the advisor before or with the Pull Request.
+
+## Advisor Review Summary Format
+
+Each completed PR should include:
+
+```text
+PR Summary
+Modified Files
+Key Classes
+Key Functions
+Directory Tree
+Unit Tests
+Diff Summary
+```
+
+Keep the summary concrete: list the files, main classes/functions, test files,
+verification commands, and a short diff-level explanation.
+
 Then either send the `git diff` to the advisor or open a GitHub Pull Request.
 
 ## Pull Request Checklist
