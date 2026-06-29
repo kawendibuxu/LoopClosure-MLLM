@@ -1,0 +1,125 @@
+# Phase B–C: Stage 5–7 — Projector + Foundation Model + Decision Fusion
+# Requires Phase A checkpoint (train_representation.yaml)
+# See docs/DESIGN_SCENE_TOKENS.md Sections 7–9
+
+experiment:
+  name: scene_representation_mllm
+  output_dir: checkpoints/mllm
+  seed: 42
+  representation_checkpoint: checkpoints/representation/best.pt
+
+dataset:
+  root: /path/to/kitti/dataset
+  sequence_id: "00"
+  pairs_dir: data/pairs
+  scene_graph_cache: cache/scene_graphs
+  scene_tokens_cache: cache/scene_tokens
+  instruction_dir: data/instructions
+
+# Stage 2–4: frozen after Phase A
+encoder:
+  type: graph_transformer
+  node_input_dim: 785
+  node_embed_dim: 256
+  edge_embed_dim: 128
+  num_directions: 10
+  hidden_dim: 512
+  num_layers: 6
+  num_heads: 8
+  ffn_dim: 2048
+  dropout: 0.1
+  num_scene_tokens: 64
+  pooling_type: attention
+  max_nodes: 64
+  max_edges: 256
+  freeze: true
+
+cross_interaction:
+  num_layers: 2
+  hidden_dim: 512
+  num_heads: 8
+  dropout: 0.1
+  return_enhanced_tokens: true
+  freeze: true
+
+# Stage 5: Projector — Scene Tokens → MLLM token space
+projector:
+  type: mlp                         # linear | mlp | qformer
+  input_dim: 512
+  intermediate_dim: 2048
+  output_dim: 3584                  # override per foundation_model.hidden_size
+  activation: gelu
+
+# Stage 6: Foundation Model (frozen by default)
+foundation_model:
+  name: qwen2_5_vl_7b               # qwen2_5_vl_7b | internvl2 | llama3
+  model_name: Qwen/Qwen2.5-VL-7B-Instruct
+  hidden_size: 3584                 # Qwen2.5-VL-7B; use 4096 for Llama-3
+  dtype: bfloat16
+  mode: frozen                      # frozen | lora
+  max_new_tokens: 256
+  prompt_type: scene_tokens         # scene_tokens | text_summary
+  injection_method: soft_prompt     # soft_prompt | vision_cross_attn
+  lora_rank: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  lora_target_modules:
+    - q_proj
+    - k_proj
+    - v_proj
+    - o_proj
+  gradient_checkpointing: true
+
+# Stage 7: Final decision fusion (NOT LLM-only)
+decision:
+  fusion_method: weighted_sum       # weighted_sum | learned_mlp
+  fusion_weights:
+    graph_score: 0.3
+    cross_attention_score: 0.4
+    mllm_confidence: 0.3
+  loop_threshold: 0.5               # grid search on val set
+
+# Phase B: Projector training
+train_projector:
+  batch_size: 16
+  epochs: 20
+  lr: 5.0e-4
+  weight_decay: 0.01
+  loss_contrast_weight: 1.0
+  loss_match_weight: 0.2
+  amp: true
+  amp_dtype: bf16
+
+# Phase C: LoRA fine-tuning
+train_lora:
+  batch_size: 4
+  epochs: 10
+  lr_projector: 1.0e-4
+  lr_lora: 5.0e-5
+  weight_decay: 0.01
+  loss_contrast_weight: 1.0
+  loss_instruction_weight: 1.0
+  loss_reason_weight: 0.5
+  amp: true
+  amp_dtype: bf16
+  gradient_checkpointing: true
+
+inference:
+  rerank_top_k_before_mllm: 5       # Phase A rerank to Top-5, then MLLM
+  use_enhanced_tokens_for_projector: true
+
+eval:
+  recall_at: [1, 5, 10]
+  positive_distance_m: 10.0
+  exclusion_window: 50
+  report_fusion_ablation: true
+
+logging:
+  log_interval: 20
+  val_interval: 1
+  save_interval: 2
+  tensorboard: true
+
+hardware:
+  device: cuda
+  num_gpus: 1

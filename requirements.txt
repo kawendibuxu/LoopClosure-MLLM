@@ -1,0 +1,45 @@
+# LoopClosure-MLLM dependencies
+# Scene Representation Learning for Foundation Models
+# See docs/DESIGN_SCENE_TOKENS.md
+
+# Core
+torch>=2.1.0
+torchvision>=0.16.0
+numpy>=1.24.0
+pillow>=10.0.0
+
+# Graph neural networks
+torch-geometric>=2.4.0
+
+# Retrieval (optional coarse stage)
+faiss-cpu>=1.7.4          # use faiss-gpu if CUDA available
+
+# Vision models (Stage 0 perception — frozen inference)
+transformers>=4.37.0
+timm>=0.9.0
+
+# Stage 0: Open-world perception (install separately as needed)
+# groundingdino-py          # GroundingDINO
+# sam2                      # SAM2
+# open3dis                  # Open3DIS 3D instance segmentation
+
+# Stage 6: Foundation Model (optional, Phase B–C)
+# peft>=0.7.0               # LoRA
+# accelerate>=0.25.0
+# bitsandbytes>=0.41.0      # optional quantization
+
+# Data & config
+pyyaml>=6.0
+jsonschema>=4.20.0
+
+# Training
+tensorboard>=2.14.0
+tqdm>=4.66.0
+
+# Evaluation & visualization
+scikit-learn>=1.3.0
+matplotlib>=3.8.0
+seaborn>=0.13.0
+
+# Testing
+pytest>=7.4.0

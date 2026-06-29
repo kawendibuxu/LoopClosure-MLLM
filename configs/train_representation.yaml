@@ -1,0 +1,136 @@
+# Phase A: Stage 2–4 — Graph Encoder + Cross-Scene Interaction
+# Scene Representation Learning for Foundation Models
+# See docs/DESIGN_SCENE_TOKENS.md
+
+experiment:
+  name: scene_representation_phase_a
+  output_dir: checkpoints/representation
+  seed: 42
+
+dataset:
+  root: /path/to/kitti/dataset
+  sequence_id: "00"
+  train_split: 0.8
+  val_split: 0.2
+  pairs_dir: data/pairs
+  scene_graph_root: cache/scene_graphs   # Pair 解析路径；JSONL 不存绝对 path
+  feature_dim: 768                       # 与 scene_graph / encoder 一致
+  perception_cache: cache/perception
+  scene_graph_cache: cache/scene_graphs
+  embeddings_cache: cache/global_embeddings
+
+# Stage 0: Open-world perception (frozen, precomputed)
+perception:
+  detector: grounding_dino          # grounding_dino | legacy_oneformer
+  segmenter: sam2
+  instance_3d: open3dis
+  output_root: cache/perception
+
+retrieval:
+  model_name: facebook/dinov2-base
+  embedding_dim: 768
+  top_k: 50
+  exclusion_window: 50
+  query_window_offsets: [-3, 0, 3]
+  score_aggregation: max
+
+# Stage 1: Scene graph construction
+scene_graph:
+  max_relation_distance: 20.0
+  min_lidar_points: 5
+  min_crop_size: 16
+  context_scale: 0.25
+  feature_model: facebook/dinov2-base
+  feature_dim: 768                  # → JSON feature_dim; not hardcoded in Schema
+  static_classes:
+    - pole
+    - traffic sign
+    - traffic light
+    - building
+    - vegetation
+    - terrain
+    - sidewalk
+    - road
+    - fence
+    - wall
+  output_root: cache/scene_graphs
+
+# Stage 2: Graph Encoder → Scene Tokens [64, 512]
+# See specs/GRAPH_ENCODER_SPEC.md
+encoder:
+  type: transformer_conv
+  backend: pyg
+  feature_dim: 768                  # JSON feature_dim; change for DINOv2-L / SigLIP
+  node_input_dim: auto              # feature_dim + 7 → 775 when feature_dim=768
+  label_embed_dim: 128
+  num_labels: 512
+  edge_embed_dim: 128
+  num_directions: 10
+  hidden_dim: 512
+  num_layers: 6
+  num_heads: 8
+  ffn_dim: 2048
+  dropout: 0.1
+  num_scene_tokens: 64
+  pooling_type: attention
+  return_global_embedding: true
+  global_pool: mean
+  max_nodes: 64
+  max_edges: 256
+
+# Stage 4: Cross-Scene Interaction (replaces legacy scene_matcher)
+cross_interaction:
+  num_layers: 2
+  hidden_dim: 512
+  num_heads: 8
+  dropout: 0.1
+  return_enhanced_tokens: true
+  score_head: mlp                   # mlp | dot_product
+
+train:
+  batch_size: 32
+  num_workers: 4
+  epochs: 50
+  lr: 1.0e-4
+  weight_decay: 0.01
+  lr_scheduler: cosine
+  warmup_epochs: 2
+  grad_clip_max_norm: 1.0
+  amp: true
+  amp_dtype: bf16
+  loss_type: bce_contrast           # bce | contrast | bce_contrast
+  temperature: 0.07
+  contrast_weight: 0.5
+  repr_contrast_weight: 0.3         # optional scene token contrastive
+  early_stopping_patience: 10
+  early_stopping_metric: val_recall@1_reranked
+  pairs_per_query:
+    num_random_negatives: 2
+    num_hard_negatives: 2
+
+pair_dataset:
+  positive_distance_m: 10.0
+  exclusion_window: 50
+  hard_negative_source: retrieval_top50
+  # Pair JSONL: sequence_id + query_frame_id + candidate_frame_id only
+
+eval:
+  recall_at: [1, 5, 10]
+  positive_distance_m: 10.0
+  exclusion_window: 50
+  loop_threshold: 0.5
+
+baseline:
+  handcrafted_dim: 786
+  enable_handcrafted_comparison: true
+  enable_embedding_cosine_ablation: true   # deprecated v1 baseline for ablation
+
+logging:
+  log_interval: 50
+  val_interval: 1
+  save_interval: 5
+  tensorboard: true
+
+hardware:
+  device: cuda
+  num_gpus: 1
